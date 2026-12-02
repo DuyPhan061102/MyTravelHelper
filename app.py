@@ -108,6 +108,7 @@ ENTITY_COLORS: Dict[str, str] = {
     "DATE": "#fef3c7",
     "BUDGET": "#fee2e2",
     "DURATION": "#e0e7ff",
+    "HOTEL_RATING": "#fce7f3",
     "PARTY_SIZE": "#ccfbf1",
 }
 

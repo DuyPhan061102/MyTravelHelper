@@ -109,6 +109,7 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "room", "rooms", "bed", "beds", "suite", "bathroom", "shower", "balcony",
             "spacious", "cramped", "mattress", "pillow", "air conditioning", "ac", "quiet", "noisy",
             "phòng", "giường", "nệm", "nhà tắm", "ban công", "rộng rãi", "chật", "cách âm", "ồn", "máy lạnh", "điều hòa",
+            "chambre", "chambres", "lit", "calme", "spacieuse", "spacieux",
         ],
     },
     "service": {
@@ -120,6 +121,7 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "service", "staff", "reception", "receptionist", "crew", "host", "manager", "waiter",
             "friendly", "helpful", "rude", "polite", "check-in", "check-out", "support", "attentive",
             "nhân viên", "lễ tân", "phục vụ", "dịch vụ", "nhiệt tình", "thân thiện", "thái độ", "hỗ trợ", "chuyên nghiệp", "thô lỗ",
+            "personnel", "accueil", "équipage", "aimable", "serviable",
         ],
     },
     "food": {
@@ -128,9 +130,10 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         "display_vi": "Ẩm thực & Bữa ăn",
         "icon": "🍽️",
         "keywords": [
-            "food", "breakfast", "dinner", "lunch", "buffet", "meal", "restaurant", "menu",
+            "food", "breakfast", "dinner", "lunch", "buffet", "meal", "snacks", "snack", "restaurant", "menu",
             "delicious", "tasty", "bland", "coffee", "drinks", "cuisine", "dish", "dishes",
             "đồ ăn", "thức ăn", "bữa sáng", "ăn sáng", "nhà hàng", "món", "ẩm thực", "ngon", "dở", "nhạt", "thực đơn", "cà phê",
+            "petit-déjeuner", "petit déjeuner", "repas", "nourriture", "dîner", "déjeuner",
         ],
     },
     "price": {
@@ -142,6 +145,7 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "price", "prices", "cost", "expensive", "cheap", "affordable", "overpriced", "value",
             "money", "budget", "fee", "fees", "rate", "worth", "reasonable",
             "giá", "chi phí", "đắt", "mắc", "rẻ", "hợp lý", "đáng tiền", "phụ thu", "phí", "bình dân", "chặt chém",
+            "prix", "cher", "chère", "coût", "tarif", "abordable",
         ],
     },
     "location": {
@@ -153,6 +157,7 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "location", "view", "views", "beach", "center", "downtown", "central", "walk",
             "walking distance", "near", "close to", "scenery", "neighborhood", "convenient",
             "vị trí", "gần biển", "trung tâm", "cảnh", "view", "đi bộ", "thuận tiện", "xa", "hẻo lánh", "biển",
+            "vue", "mer", "emplacement", "plage", "centre-ville",
         ],
     },
     "cleanliness": {
@@ -164,48 +169,49 @@ ASPECT_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "clean", "cleanliness", "spotless", "dirty", "filthy", "stain", "smell", "odor",
             "tidy", "hygiene", "dust", "mold", "fresh",
             "sạch", "sạch sẽ", "bẩn", "dơ", "mùi", "hôi", "vệ sinh", "gọn gàng", "ẩm mốc", "thoáng mát",
+            "propre", "propreté", "sale", "impeccable",
         ],
     },
 }
 
 # Travel Review Topics for Topic Detection (Advanced Task 3)
 TRAVEL_TOPICS: Dict[str, Dict[str, str]] = {
-    "hotel room comfort and accommodation": {
+    "accommodation or hotel rooms": {
         "en": "Accommodation & Rooms",
         "vi": "Lưu trú & Phòng ốc",
         "icon": "🏨",
     },
-    "food, meals, or breakfast": {
+    "food, breakfast, snacks, or meals": {
         "en": "Food & Dining",
         "vi": "Ẩm thực & Bữa ăn",
         "icon": "🍜",
     },
-    "staff attitude or customer service": {
+    "staff or customer service": {
         "en": "Customer Service & Staff",
         "vi": "Dịch vụ & Nhân viên",
         "icon": "🤝",
     },
-    "price, cost, or value for money": {
+    "price or cost": {
         "en": "Pricing & Value",
         "vi": "Giá cả & Đáng tiền",
         "icon": "💵",
     },
-    "geographic location, view, or nearby sightseeing": {
+    "scenic views or beach": {
         "en": "Location & Sightseeing",
         "vi": "Vị trí & Tham quan",
         "icon": "🗺️",
     },
-    "flights, airline, airport, or transport": {
+    "flights or airport delays": {
         "en": "Flights & Transportation",
         "vi": "Chuyến bay & Di chuyển",
         "icon": "✈️",
     },
-    "cleanliness and hygiene": {
+    "cleanliness or hygiene": {
         "en": "Cleanliness & Hygiene",
         "vi": "Vệ sinh & Sạch sẽ",
         "icon": "🧼",
     },
-    "swimming pool, spa, wifi, or hotel amenities": {
+    "swimming pool or wifi": {
         "en": "Facilities & Amenities",
         "vi": "Tiện ích (Hồ bơi, Spa, Wifi)",
         "icon": "🏊",
@@ -378,9 +384,9 @@ def split_into_clauses(text: str) -> List[str]:
     """Split a multilingual review into semantic clauses at punctuation and conjunctions."""
     pattern = (
         r"(?:[.!?;:\n]+)"
-        r"|(?:\s*,\s*(?:nhưng|tuy nhiên|mặc dù|dù vậy|bù lại|ngược lại|mà|còn|và|but|however|although|though|yet|whereas|while|and)\b\s*)"
-        r"|(?:\s+\b(?:nhưng|tuy nhiên|bù lại|ngược lại|but|however|although|though|yet|whereas)\b\s+)"
-        r"|(?:\s+\b(?:và|and)\b\s+(?=(?:the\s+|giá|đồ ăn|thức ăn|bữa|nhân viên|lễ tân|dịch vụ|phòng|vị trí|vệ sinh|view|price|food|breakfast|staff|service|room|location|clean)))"
+        r"|(?:\s*,\s*(?:nhưng|tuy nhiên|mặc dù|dù vậy|bù lại|ngược lại|mà|còn|và|but|however|although|though|yet|whereas|while|and|mais|cependant|pourtant|et)\b\s*)"
+        r"|(?:\s+\b(?:nhưng|tuy nhiên|bù lại|ngược lại|but|however|although|though|yet|whereas|mais|cependant|pourtant)\b\s+)"
+        r"|(?:\s+\b(?:và|and|et)\b\s+(?=(?:the\s+|le\s+|la\s+|les\s+|giá|đồ ăn|thức ăn|bữa|nhân viên|lễ tân|dịch vụ|phòng|vị trí|vệ sinh|view|price|food|breakfast|staff|service|room|location|clean|prix|petit|chambre|personnel|vue|propre)))"
         r"|(?:\s*,\s+)"
     )
     parts = [p.strip(" ,.-;") for p in re.split(pattern, text, flags=re.IGNORECASE) if p and p.strip(" ,.-;")]
@@ -510,6 +516,7 @@ def detect_topics(
     zs_out = zs_pipe(
         cleaned[:1500],
         candidate_labels=candidate_labels,
+        hypothesis_template="This text mentions {}.",
         multi_label=True,
         batch_size=8,
     )
@@ -552,7 +559,7 @@ TRAVEL_REGEX_PATTERNS = [
         "DURATION",
         "Duration (Thời lượng)",
         re.compile(
-            r"\b\d+\s*(?:ngày\s*\d*\s*đêm|ngày|đêm|tuần|days?\s*\d*\s*nights?|days?|-day|nights?|weeks?)\b",
+            r"\b(?:\d+[-\s]*(?:ngày|days?)(?:\s+\d+[-\s]*(?:đêm|nights?))?|\d+[-\s]*(?:đêm|tuần|nights?|weeks?))\b",
             re.IGNORECASE,
         ),
     ),
@@ -571,10 +578,18 @@ TRAVEL_REGEX_PATTERNS = [
         ),
     ),
     (
-        "PARTY_SIZE",
-        "Guests / Rating (Số khách / Hạng sao)",
+        "HOTEL_RATING",
+        "Hotel Rating (Hạng sao khách sạn)",
         re.compile(
-            r"\b(?:\d+\s*(?:người(?:\s+lớn)?|khách|trẻ em|phòng|sao|adults?|guests?|people|persons?|kids?|children|rooms?|stars?|-star)|family of \d+)\b",
+            r"\b\d+[-\s]*(?:sao|stars?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "PARTY_SIZE",
+        "Guests / Rooms (Số khách / Số phòng)",
+        re.compile(
+            r"\b(?:\d+\s*(?:người(?:\s+lớn)?|khách|trẻ em|phòng|adults?|guests?|people|persons?|kids?|children|rooms?)|family of \d+)\b",
             re.IGNORECASE,
         ),
     ),
