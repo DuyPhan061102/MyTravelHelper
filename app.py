@@ -10,14 +10,13 @@ import pandas as pd
 import streamlit as st
 
 from nlp_service import (
-    analyze_aspects,
-    analyze_sentiment,
-    classify_intent_and_entities,
-    detect_topics,
+    analyze_request_with_translation,
+    analyze_review_with_translation,
     load_ner_pipeline,
     load_sentiment_pipeline,
     load_zeroshot_pipeline,
 )
+from translation_service import SUPPORTED_DIRECTION_LABELS, translate_text
 
 # ---------------------------------------------------------------------------
 # Page Setup & Cached Resource Loaders
@@ -167,6 +166,12 @@ with st.sidebar:
     is_vi = ui_lang.startswith("🇻🇳")
 
     st.divider()
+    auto_translate = st.checkbox(
+        "🌐 Tự động dịch sang Tiếng Anh (Google Translate)"
+        if is_vi
+        else "🌐 Auto-translate input to English (Google Translate)",
+        value=True,
+    )
     topic_threshold = st.slider(
         "Ngưỡng phát hiện chủ đề (Topic Threshold)" if is_vi else "Topic Detection Threshold",
         min_value=0.30,
@@ -190,11 +195,12 @@ st.markdown(
     "Topic Detection, and Intent + Entity Extraction."
 )
 
-tab_review, tab_request, tab_batch = st.tabs(
+tab_review, tab_request, tab_batch, tab_translate = st.tabs(
     [
         "📝 Phân tích Review (Sentiment, ABSA & Topics)" if is_vi else "📝 Review Analyzer (Sentiment, ABSA & Topics)",
         "🧭 Hiểu Yêu cầu Du khách (Intent & Entities)" if is_vi else "🧭 Request Assistant (Intent & Entities)",
         "📊 Phân tích Hàng loạt (Extended)" if is_vi else "📊 Batch Review Insights (Extended)",
+        "🌐 Dịch thuật (Anh ↔ Việt)" if is_vi else "🌐 Translator (EN ↔ VI)",
     ]
 )
 
@@ -259,11 +265,20 @@ with tab_review:
                 else "Loading local models (first run) and analyzing review on CPU..."
             ):
                 sent_pipe = get_sentiment_model()
-                sent_result = analyze_sentiment(review_input, sent_pipe)
-
                 zs_pipe = get_zeroshot_model() if (enable_absa or enable_topics) else None
-                absa_results = analyze_aspects(review_input, sent_pipe, zs_pipe) if enable_absa else []
-                topic_results = detect_topics(review_input, zs_pipe, threshold=topic_threshold) if enable_topics else []
+                review_out = analyze_review_with_translation(
+                    review_input,
+                    sent_pipe,
+                    zs_pipe=zs_pipe,
+                    topic_threshold=topic_threshold,
+                    enable_absa=enable_absa,
+                    enable_topics=enable_topics,
+                    use_translation=auto_translate,
+                )
+                tr_info = review_out["translation"]
+                sent_result = review_out["sentiment"]
+                absa_results = review_out["aspects"]
+                topic_results = review_out["topics"]
 
             elapsed = time.time() - t_start
             st.success(
@@ -271,6 +286,14 @@ with tab_review:
                 if is_vi
                 else f"Analysis completed in {elapsed:.2f} seconds!"
             )
+
+            if tr_info.get("was_translated"):
+                st.info(
+                    f"🌐 **{'Ngôn ngữ phát hiện' if is_vi else 'Detected Language'}:** "
+                    f"`{tr_info['detected_lang_name']} ({tr_info['detected_lang']})` → "
+                    f"**{'Bản dịch trung gian (Google Translate)' if is_vi else 'Translated for NLP (Google Translate)'}:** "
+                    f"{tr_info['nlp_text']}"
+                )
 
             # --- Section A: Overall Sentiment ---
             st.markdown("#### 1️⃣ Cảm xúc tổng thể (Overall Sentiment)" if is_vi else "#### 1️⃣ Overall Sentiment")
@@ -447,15 +470,29 @@ with tab_request:
             ):
                 zs_pipe = get_zeroshot_model()
                 ner_pipe = get_ner_model()
-                req_res = classify_intent_and_entities(request_input, zs_pipe, ner_pipe)
+                req_res = analyze_request_with_translation(
+                    request_input,
+                    zs_pipe,
+                    ner_pipe,
+                    use_translation=auto_translate,
+                )
 
             elapsed = time.time() - t_start
             top = req_res["top_intent"]
+            tr_req = req_res["translation"]
             st.success(
                 f"Xử lý hoàn tất trong {elapsed:.2f} giây!"
                 if is_vi
                 else f"Processed in {elapsed:.2f} seconds!"
             )
+
+            if tr_req.get("was_translated"):
+                st.info(
+                    f"🌐 **{'Ngôn ngữ phát hiện' if is_vi else 'Detected Language'}:** "
+                    f"`{tr_req['detected_lang_name']} ({tr_req['detected_lang']})` → "
+                    f"**{'Bản dịch trung gian (Google Translate)' if is_vi else 'Translated for Intent (Google Translate)'}:** "
+                    f"{tr_req['nlp_text']}"
+                )
 
             c1, c2 = st.columns([1.3, 1])
             with c1:
@@ -549,10 +586,19 @@ with tab_batch:
             rows = []
             with st.spinner("Đang chấm điểm cảm xúc hàng loạt..." if is_vi else "Scoring batch reviews..."):
                 for idx, ln in enumerate(lines, start=1):
-                    s = analyze_sentiment(ln, sent_pipe)
+                    r_out = analyze_review_with_translation(
+                        ln,
+                        sent_pipe,
+                        enable_absa=False,
+                        enable_topics=False,
+                        use_translation=auto_translate,
+                    )
+                    s = r_out["sentiment"]
+                    tr_b = r_out["translation"]
                     rows.append(
                         {
                             "#": idx,
+                            "Lang": tr_b["detected_lang"] if tr_b["detected_lang"] != "unknown" else "-",
                             "Review": ln if len(ln) <= 90 else ln[:87] + "...",
                             "Polarity": s["polarity"],
                             "Sentiment": s["label_vi"] if is_vi else s["label"],
@@ -567,3 +613,95 @@ with tab_batch:
             pos_pct = (df_batch["Polarity"] == "Positive").mean() * 100
             b3.metric("Tỷ lệ Tích cực / Positive %", f"{pos_pct:.0f}%")
             st.dataframe(df_batch, width="stretch", hide_index=True)
+
+# ---------------------------------------------------------------------------
+# TAB 4: Bilingual Passage Translator (English <-> Vietnamese with Swap)
+# ---------------------------------------------------------------------------
+
+with tab_translate:
+    st.subheader(
+        "🌐 Dịch Đoạn văn Du lịch (Anh ↔ Việt) với Tùy chọn Đảo chiều"
+        if is_vi
+        else "🌐 Travel Passage Translator (English ↔ Vietnamese) with Direction Swap"
+    )
+
+    if "translator_direction" not in st.session_state:
+        st.session_state["translator_direction"] = "Vietnamese → English"
+    if "translator_input" not in st.session_state:
+        st.session_state["translator_input"] = (
+            "Xin chào! Tôi muốn đặt một phòng khách sạn hướng biển tại Đà Nẵng cho 2 người "
+            "vào cuối tuần này, có bao gồm bữa sáng và xe đưa đón sân bay."
+        )
+    if "translator_last_output" not in st.session_state:
+        st.session_state["translator_last_output"] = ""
+
+    def _swap_translation_direction():
+        current = st.session_state["translator_direction"]
+        st.session_state["translator_direction"] = (
+            "English → Vietnamese" if current == "Vietnamese → English" else "Vietnamese → English"
+        )
+        if st.session_state.get("translator_last_output"):
+            st.session_state["translator_input"] = st.session_state["translator_last_output"]
+            st.session_state["translator_last_output"] = ""
+
+    dir_col, swap_col = st.columns([3, 1])
+    with dir_col:
+        selected_direction = st.radio(
+            "Hướng dịch / Translation Direction:",
+            options=list(SUPPORTED_DIRECTION_LABELS.keys()),
+            key="translator_direction",
+            horizontal=True,
+        )
+    with swap_col:
+        st.markdown("<div style='height:24px;'></div>", unsafe_allow_html=True)
+        st.button(
+            "🔄 Đảo chiều (Swap)" if is_vi else "🔄 Swap Direction",
+            on_click=_swap_translation_direction,
+            width="stretch",
+        )
+
+    src_code, dest_code = SUPPORTED_DIRECTION_LABELS[selected_direction]
+    passage_input = st.text_area(
+        f"Nhập đoạn văn cần dịch ({src_code.upper()} → {dest_code.upper()}):"
+        if is_vi
+        else f"Enter passage to translate ({src_code.upper()} → {dest_code.upper()}):",
+        key="translator_input",
+        height=140,
+    )
+
+    if st.button(
+        "🌐 Dịch ngay (Google Translate)" if is_vi else "🌐 Translate Passage",
+        type="primary",
+        width="stretch",
+    ):
+        if not passage_input.strip():
+            st.warning("Vui lòng nhập nội dung cần dịch!" if is_vi else "Please enter text to translate!")
+        else:
+            t_tr = time.time()
+            with st.spinner("Đang dịch qua Google Translate..." if is_vi else "Translating via Google Translate..."):
+                tr_res = translate_text(passage_input, src=src_code, dest=dest_code)
+            elapsed_tr = time.time() - t_tr
+            st.session_state["translator_last_output"] = tr_res["translated_text"]
+
+            st.success(
+                f"Dịch hoàn tất trong {elapsed_tr:.2f} giây! "
+                f"({tr_res['src_name']} `{tr_res['src']}` → {tr_res['dest_name']} `{tr_res['dest']}`)"
+                if is_vi
+                else f"Translated in {elapsed_tr:.2f}s! "
+                f"({tr_res['src_name']} `{tr_res['src']}` → {tr_res['dest_name']} `{tr_res['dest']}`)"
+            )
+
+            out_c1, out_c2 = st.columns(2)
+            with out_c1:
+                st.markdown(f"**{'Văn bản gốc' if is_vi else 'Source Text'} ({tr_res['src'].upper()})**")
+                st.text_area("source_preview", value=tr_res["original_text"], height=150, disabled=True, label_visibility="collapsed")
+            with out_c2:
+                st.markdown(f"**{'Kết quả dịch' if is_vi else 'Translated Text'} ({tr_res['dest'].upper()})**")
+                st.text_area("dest_preview", value=tr_res["translated_text"], height=150, disabled=True, label_visibility="collapsed")
+
+            if tr_res["is_translated"]:
+                st.caption(
+                    "✅ Đã xác nhận văn bản đầu ra đã được dịch (khác với văn bản gốc)."
+                    if is_vi
+                    else "✅ Verified: translated output differs from the original source text."
+                )

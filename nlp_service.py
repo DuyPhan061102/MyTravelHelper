@@ -21,6 +21,8 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 from huggingface_hub import HfApi
 from transformers import pipeline
 
+from translation_service import translate_for_nlp
+
 # ---------------------------------------------------------------------------
 # 1. Model Catalog & Metadata
 # ---------------------------------------------------------------------------
@@ -728,4 +730,88 @@ def classify_intent_and_entities(
         "top_intent": ranked_intents[0],
         "all_intents": ranked_intents,
         "entities": entities,
+    }
+
+
+def analyze_review_with_translation(
+    text: str,
+    sent_pipe,
+    zs_pipe=None,
+    topic_threshold: float = 0.50,
+    enable_absa: bool = True,
+    enable_topics: bool = True,
+    use_translation: bool = True,
+) -> Dict[str, Any]:
+    """
+    Analyze a travel review (overall sentiment, ABSA, and topics) with optional
+    Google Translate preprocessing for non-English (e.g., Vietnamese) inputs.
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        return {}
+
+    if use_translation:
+        tr_info = translate_for_nlp(cleaned, target_lang="en")
+    else:
+        tr_info = {
+            "original_text": cleaned,
+            "nlp_text": cleaned,
+            "detected_lang": "unknown",
+            "detected_lang_name": "Direct Multilingual",
+            "was_translated": False,
+            "error": None,
+        }
+
+    target_text = tr_info["nlp_text"]
+    sentiment = analyze_sentiment(target_text, sent_pipe)
+    aspects = analyze_aspects(target_text, sent_pipe, zs_pipe) if (enable_absa and zs_pipe is not None) else []
+    topics = (
+        detect_topics(target_text, zs_pipe, threshold=topic_threshold)
+        if (enable_topics and zs_pipe is not None)
+        else []
+    )
+
+    return {
+        "translation": tr_info,
+        "sentiment": sentiment,
+        "aspects": aspects,
+        "topics": topics,
+    }
+
+
+def analyze_request_with_translation(
+    text: str,
+    zs_pipe,
+    ner_pipe,
+    use_translation: bool = True,
+) -> Dict[str, Any]:
+    """
+    Classify traveler intent (using translated English text when applicable) and
+    extract entities from the original request so native names and slots stay intact.
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        return {}
+
+    if use_translation:
+        tr_info = translate_for_nlp(cleaned, target_lang="en")
+    else:
+        tr_info = {
+            "original_text": cleaned,
+            "nlp_text": cleaned,
+            "detected_lang": "unknown",
+            "detected_lang_name": "Direct Multilingual",
+            "was_translated": False,
+            "error": None,
+        }
+
+    intent_out = classify_intent_and_entities(tr_info["nlp_text"], zs_pipe, ner_pipe)
+    # Extract entities on the original text so highlighted spans & Vietnamese names/currency match input
+    entities_original = extract_entities(cleaned, ner_pipe)
+
+    return {
+        "translation": tr_info,
+        "top_intent": intent_out["top_intent"],
+        "all_intents": intent_out["all_intents"],
+        "entities": entities_original,
     }
