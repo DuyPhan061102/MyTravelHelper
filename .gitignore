@@ -19,6 +19,12 @@ models_cache/
 # Jupyter checkpoints
 .ipynb_checkpoints/
 
+# Secrets & Credentials (DO NOT SUBMIT OR COMMIT)
+.env
+.streamlit/secrets.toml
+*service_account*.json
+*firebase-adminsdk*.json
+
 # OS / IDE
 .DS_Store
 Thumbs.db
